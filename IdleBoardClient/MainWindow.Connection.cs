@@ -339,7 +339,7 @@ namespace SseWpfApp
 
                     while (!cancellationToken.IsCancellationRequested)
                     {
-                        TimeSpan streamReadTimeout = TimeSpan.FromSeconds(10);
+                        TimeSpan streamReadTimeout = TimeSpan.FromSeconds(3);
                         using var readCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
                         readCts.CancelAfter(streamReadTimeout);
 
