@@ -322,12 +322,16 @@ namespace SseWpfApp
                     using var request = new HttpRequestMessage(HttpMethod.Get, sseUrl);
                     request.Headers.Accept.Add(new System.Net.Http.Headers.MediaTypeWithQualityHeaderValue("text/event-stream"));
 
-                    using var connectCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-                    connectCts.CancelAfter(TimeSpan.FromSeconds(3));
-                    using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, connectCts.Token);
-                    response.EnsureSuccessStatusCode();
+                    HttpResponseMessage response;
+                    using (var connectCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
+                    {
+                        connectCts.CancelAfter(TimeSpan.FromSeconds(5));
+                        response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, connectCts.Token);
+                    }
+                    using var managedResponse = response;
+                    managedResponse.EnsureSuccessStatusCode();
 
-                    using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
+                    using var stream = await managedResponse.Content.ReadAsStreamAsync(cancellationToken);
                     using var reader = new StreamReader(stream);
 
                     EkranaYazdir($"[{ServerUrl}] adresine bağlantı aktif. Resimler alınıyor...");
@@ -341,7 +345,7 @@ namespace SseWpfApp
 
                     while (!cancellationToken.IsCancellationRequested)
                     {
-                        TimeSpan streamReadTimeout = TimeSpan.FromSeconds(3);
+                        TimeSpan streamReadTimeout = TimeSpan.FromSeconds(8);
                         using var readCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
                         readCts.CancelAfter(streamReadTimeout);
 
@@ -788,7 +792,7 @@ namespace SseWpfApp
                 }
                 catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
                 {
-                    // İlk bağlantı denemesi (3 sn) zaman aşımına uğradı; çevrimdışı modda devam et ve tekrar dene
+                    // İlk bağlantı denemesi (5 sn) zaman aşımına uğradı; çevrimdışı modda devam et ve tekrar dene
                     SetOfflineMode(true);
                     DurumIconGuncelle(BaglantiDurumu.Koptu, "Sunucu yanıt vermedi (zaman aşımı)");
                     EkranaYazdir("[AĞ HATASI] Sunucuya bağlanma zaman aşımına uğradı.");
