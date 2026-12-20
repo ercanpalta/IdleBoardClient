@@ -45,6 +45,8 @@ Source: "..\publish\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs cr
 Source: "scripts\discover.ps1"; DestDir: "{tmp}"; Flags: dontcopy
 
 [Dirs]
+; Otomatik güncellemenin Program Files içinde sessizce dosya değiştirebilmesi için kullanıcı yazma izni
+Name: "{app}"; Permissions: users-modify
 Name: "{app}\cache"; Permissions: users-full
 Name: "{app}\logs"; Permissions: users-full
 
