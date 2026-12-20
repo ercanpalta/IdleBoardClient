@@ -93,6 +93,7 @@ namespace SseWpfApp
                 Dispatcher.Invoke(() =>
                 {
                     if (version != _videoPlayVersion) return;
+                    _lastMediaDisplayedUtc = DateTime.UtcNow;
 
                     var videoUri = new Uri(localPath, UriKind.Absolute);
 

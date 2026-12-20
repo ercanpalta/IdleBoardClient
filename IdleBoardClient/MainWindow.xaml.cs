@@ -59,6 +59,7 @@ namespace SseWpfApp
         private volatile string? _sonSunucuYayinBase64 = null;
         private volatile bool _isStreamPinned = false;
         private double _videoStartOffsetSec = 0;
+        private DateTime _lastMediaDisplayedUtc = DateTime.MinValue;
 
         // System Tray Simgesi
         private Forms.NotifyIcon _notifyIcon = null!;

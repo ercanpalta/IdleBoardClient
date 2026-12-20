@@ -100,6 +100,33 @@ namespace SseWpfApp
             }));
         }
 
+        private void SyncOfflineIndexAfterCurrentMedia(System.Collections.Generic.IReadOnlyList<string> cachedFiles)
+        {
+            if (cachedFiles.Count == 0 || string.IsNullOrEmpty(_sonSunucuYayinDosyasi)) return;
+
+            int currentIdx = -1;
+            for (int i = 0; i < cachedFiles.Count; i++)
+            {
+                if (string.Equals(Path.GetFileName(cachedFiles[i]), _sonSunucuYayinDosyasi, StringComparison.OrdinalIgnoreCase))
+                {
+                    currentIdx = i;
+                    break;
+                }
+            }
+            if (currentIdx < 0) return;
+
+            if (_slideshowOrder == "random")
+            {
+                // Random seçim mevcut indeksi tekrar seçmediği için şu anki indekse hizala
+                _offlineImageIndex = currentIdx;
+            }
+            else
+            {
+                // Sıralı modda şu an ekranda olan görselin hemen bir sonrasından devam et
+                _offlineImageIndex = (currentIdx + 1) % cachedFiles.Count;
+            }
+        }
+
         private void SetOfflineMode(bool offline)
         {
             if (_isOffline == offline)
@@ -118,14 +145,58 @@ namespace SseWpfApp
 
                 Dispatcher.BeginInvoke(DispatcherPriority.Normal, new Action(() =>
                 {
-                    if (!_isStreamPinned && !_isStreamStopped && !_slideTimer.IsEnabled)
+                    if (_isStreamPinned || _isStreamStopped)
                     {
-                        _slideTimer.Start();
+                        return;
                     }
 
-                    if (imgCanli.Source == null && ImageCacheManager.GetCachedCount() > 0)
+                    var cachedFiles = ImageCacheManager.GetCachedImageFiles();
+                    SyncOfflineIndexAfterCurrentMedia(cachedFiles);
+
+                    bool videoOynuyor = mediaVideo.Visibility == Visibility.Visible;
+                    if (videoOynuyor)
                     {
+                        double totalDur = Math.Max(_aktifVideoSuresiSn,
+                            mediaVideo.NaturalDuration.HasTimeSpan ? mediaVideo.NaturalDuration.TimeSpan.TotalSeconds : 0);
+                        double pos = mediaVideo.Position.TotalSeconds;
+                        double remainingVideoSec = totalDur > 0 ? Math.Max(1.0, (totalDur - pos) + 1.0) : Math.Max(3.0, _slideIntervalSaniye);
+                        _slideTimer.Stop();
+                        _slideTimer.Interval = TimeSpan.FromSeconds(remainingVideoSec);
+                        _slideTimer.Start();
+                        return;
+                    }
+
+                    if (imgCanli.Source == null)
+                    {
+                        _slideTimer.Stop();
+                        _slideTimer.Interval = TimeSpan.FromSeconds(_slideIntervalSaniye);
+                        _slideTimer.Start();
+                        if (cachedFiles.Count > 0)
+                        {
+                            SonrakiOfflineGorseliniGoster();
+                        }
+                        return;
+                    }
+
+                    // Ekranda zaten bir görsel var: kaldığı süreden devam et, süresi dolduysa anında sıradakine geç
+                    double elapsedSec = _lastMediaDisplayedUtc == DateTime.MinValue
+                        ? _slideIntervalSaniye
+                        : (DateTime.UtcNow - _lastMediaDisplayedUtc).TotalSeconds;
+                    double remainingSec = _slideIntervalSaniye - elapsedSec;
+
+                    if (remainingSec <= 0.4 && cachedFiles.Count > 1)
+                    {
+                        _slideTimer.Stop();
+                        _slideTimer.Interval = TimeSpan.FromSeconds(_slideIntervalSaniye);
+                        _slideTimer.Start();
                         SonrakiOfflineGorseliniGoster();
+                    }
+                    else
+                    {
+                        double waitSec = Math.Max(0.5, Math.Min(_slideIntervalSaniye, remainingSec));
+                        _slideTimer.Stop();
+                        _slideTimer.Interval = TimeSpan.FromSeconds(waitSec);
+                        _slideTimer.Start();
                     }
                 }));
             }
@@ -171,6 +242,9 @@ namespace SseWpfApp
             }
 
             string filePath = cachedFiles[_offlineImageIndex];
+            string fileName = Path.GetFileName(filePath);
+            _sonSunucuYayinDosyasi = fileName;
+            _sonSunucuYayinVideoMu = ImageCacheManager.IsVideoFile(filePath);
             if (_slideshowOrder != "random")
             {
                 _offlineImageIndex = (_offlineImageIndex + 1) % cachedFiles.Count;
@@ -178,13 +252,13 @@ namespace SseWpfApp
 
             if (ImageCacheManager.IsVideoFile(filePath))
             {
-                Logger.LogInfo($"[Çevrimdışı Slayt] Video gösteriliyor: {System.IO.Path.GetFileName(filePath)} ({_offlineImageIndex + 1}/{cachedFiles.Count})");
-                VideoyuGuncelle(System.IO.Path.GetFileName(filePath));
-                if (_slideTimer.IsEnabled)
+                Logger.LogInfo($"[Çevrimdışı Slayt] Video gösteriliyor: {fileName} ({_offlineImageIndex + 1}/{cachedFiles.Count})");
+                VideoyuGuncelle(fileName);
+                double videoSn = ImageCacheManager.GetVideoDuration(filePath);
+                _slideTimer.Stop();
+                _slideTimer.Interval = TimeSpan.FromSeconds(Math.Max(3, videoSn + 1));
+                if (_isOffline && !_isStreamPinned && !_isStreamStopped)
                 {
-                    double videoSn = ImageCacheManager.GetVideoDuration(filePath);
-                    _slideTimer.Stop();
-                    _slideTimer.Interval = TimeSpan.FromSeconds(Math.Max(3, videoSn + 1));
                     _slideTimer.Start();
                 }
             }
@@ -192,12 +266,17 @@ namespace SseWpfApp
             {
                 if (_slideTimer.Interval != TimeSpan.FromSeconds(_slideIntervalSaniye))
                 {
+                    _slideTimer.Stop();
                     _slideTimer.Interval = TimeSpan.FromSeconds(_slideIntervalSaniye);
+                    if (_isOffline && !_isStreamPinned && !_isStreamStopped)
+                    {
+                        _slideTimer.Start();
+                    }
                 }
                 var bitmap = ImageHelper.LoadBitmapFromFile(filePath);
                 if (bitmap != null)
                 {
-                    Logger.LogInfo($"[Çevrimdışı Slayt] Görsel gösteriliyor: {System.IO.Path.GetFileName(filePath)} ({_offlineImageIndex + 1}/{cachedFiles.Count})");
+                    Logger.LogInfo($"[Çevrimdışı Slayt] Görsel gösteriliyor: {fileName} ({_offlineImageIndex + 1}/{cachedFiles.Count})");
                     ResmiGuncelle(bitmap);
                 }
             }
