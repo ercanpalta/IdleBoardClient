@@ -25,9 +25,9 @@ jobs:
       - name: Restore Dependencies
         run: dotnet restore IdleBoardClient/IdleBoardClient.csproj
 
-      - name: Publish Portable Client (win-x64)
+      - name: Publish Self-Contained Client (win-x64)
         run: |
-          dotnet publish IdleBoardClient/IdleBoardClient.csproj -c Release -r win-x64 --self-contained false -o publish/win-x64
+          dotnet publish IdleBoardClient/IdleBoardClient.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o publish/win-x64
 
       - name: Compress Release Archive
         shell: pwsh
