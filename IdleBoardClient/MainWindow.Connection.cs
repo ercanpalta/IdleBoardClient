@@ -300,9 +300,9 @@ namespace SseWpfApp
 
         private async Task StartSseListenerAsync(CancellationToken cancellationToken)
         {
-            // Yeniden bağlanma süreleri (saniye): 2s, 4s, 8s, 16s ve maksimum 30s
+            // Yeniden bağlanma süreleri (saniye): 2s, 4s ve maksimum 5s
             int retryDelaySeconds = 2;
-            const int maxRetryDelaySeconds = 30;
+            const int maxRetryDelaySeconds = 5;
 
             while (!cancellationToken.IsCancellationRequested)
             {
@@ -322,7 +322,9 @@ namespace SseWpfApp
                     using var request = new HttpRequestMessage(HttpMethod.Get, sseUrl);
                     request.Headers.Accept.Add(new System.Net.Http.Headers.MediaTypeWithQualityHeaderValue("text/event-stream"));
 
-                    using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+                    using var connectCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                    connectCts.CancelAfter(TimeSpan.FromSeconds(3));
+                    using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, connectCts.Token);
                     response.EnsureSuccessStatusCode();
 
                     using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
@@ -784,6 +786,13 @@ namespace SseWpfApp
                         }
                     }
                 }
+                catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+                {
+                    // İlk bağlantı denemesi (3 sn) zaman aşımına uğradı; çevrimdışı modda devam et ve tekrar dene
+                    SetOfflineMode(true);
+                    DurumIconGuncelle(BaglantiDurumu.Koptu, "Sunucu yanıt vermedi (zaman aşımı)");
+                    EkranaYazdir("[AĞ HATASI] Sunucuya bağlanma zaman aşımına uğradı.");
+                }
                 catch (OperationCanceledException)
                 {
                     // İsteğe bağlı iptal (URL değişimi veya uygulama kapanışı)
@@ -821,7 +830,7 @@ namespace SseWpfApp
                         break;
                     }
 
-                    // Bekleme süresini 2 katına çıkar (Maksimum 30 saniye)
+                    // Bekleme süresini artır (Maksimum 5 saniye)
                     retryDelaySeconds = Math.Min(retryDelaySeconds * 2, maxRetryDelaySeconds);
                 }
             }
